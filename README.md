@@ -10,3 +10,5 @@
 Кожен push у `main` збирає додаток і публікує його на GitHub Pages.
 
 Мапа побудована на даних © OpenStreetMap contributors, ODbL 1.0 (див. `public/data/OPENSTREETMAP-LICENSE.txt`).
+
+Додаток онлайн: https://apex-developing.github.io/hoechst-adventure/
