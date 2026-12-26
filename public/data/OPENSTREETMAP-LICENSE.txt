@@ -1,0 +1,15 @@
+Local Höchst basemap data
+
+© OpenStreetMap contributors
+Source extract: BBBike Frankfurt, downloaded 2026-12-12 from
+https://download.bbbike.org/osm/bbbike/Frankfurt/
+
+This clipped and simplified geographic data file is derived from the
+OpenStreetMap database and is made available under the Open Database License
+(ODbL) 1.0: https://opendatacommons.org/licenses/odbl/1-0/.
+
+OpenStreetMap attribution and copyright information:
+https://www.openstreetmap.org/copyright
+
+The adventure's fictional routes, fog boundary, node markers, scenes and
+illustrative styles are separate game layers and are not OpenStreetMap data.
