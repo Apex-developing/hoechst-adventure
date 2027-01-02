@@ -12,7 +12,7 @@ interface NpcAndCreaturesViewProps {
 
 const npcStatusLabels: Record<NpcStatus, string> = { unmet: 'Не зустрінутий', active: 'У сцені', helping: 'Допомагає', withdrew: 'Відійшов', overcome: 'Подоланий', removed: 'Вилучений' };
 const encounterStatusLabels: Record<EncounterStatus, string> = { prepared: 'Підготовлена', 'in-play': 'У грі', completed: 'Виконана', overcome: 'Подолана', withdrew: 'Відійшла', removed: 'Вилучена' };
-const dialogueLabels: Record<string, string> = { first: 'Перша зустріч', atBase: 'На базі', schoolTask: 'Завдання до школи', suspicious: 'Коли йому не довіряють', reveal: 'Розкриття', refusal: 'Якщо відмовились', greeting: 'Зустріч', bell: 'Про дзвін', guiding: 'Підказка ДМ', crypts: 'Про крипти', trains: 'Про потяги', radio: 'Про радіосигнал', aid: 'Умова допомоги', areYouKrampus: '«Ви Крампус?»', areYouKrampusProven: 'Коли герої знають напевно', whereParents: 'Про батьків', whyNotRiver: 'Про річку', insideFog: 'Про туман', whereAreYou: '«Де ви?»', medallion: 'Про медальйон', lens: 'Про лінзу', farewell: 'Прощання' };
+const dialogueLabels: Record<string, string> = { first: 'Перша зустріч', atBase: 'На базі', schoolTask: 'Завдання до школи', suspicious: 'Коли йому не довіряють', reveal: 'Розкриття', refusal: 'Якщо відмовились', greeting: 'Зустріч', bell: 'Про дзвін', guiding: 'Підказка ДМ', crypts: 'Про крипти', trains: 'Про потяги', radio: 'Про радіосигнал', aid: 'Умова допомоги', areYouKrampus: '«Ви Крампус?»', areYouKrampusProven: 'Коли герої знають напевно', whereParents: 'Про батьків', whyNotRiver: 'Про річку', insideFog: 'Про туман', whereAreYou: '«Де ви?»', medallion: 'Про медальйон', lens: 'Про лінзу', farewell: 'Прощання', whyLied: 'Чому збрехав', whyStones: 'Про камені зі знаками', whoRangBell: 'Чи він ударив у дзвін', areYouWell: '«Тобі там добре?»', whyBelieve: 'Чому йому вірити', ifShutdown: 'Що буде з ним, якщо все вимкнути' };
 
 export function NpcAndCreaturesView({ campaign, dispatch }: NpcAndCreaturesViewProps) {
   const [tab, setTab] = useState<'npc' | 'creatures'>('npc');
@@ -55,17 +55,17 @@ export function NpcAndCreaturesView({ campaign, dispatch }: NpcAndCreaturesViewP
             return <article className="panel creature-card" key={creature.id}>
               <div className="creature-card-art">
                 {creature.art?.path && <ArtImage path={creature.art.path} alt={creature.art.alt} className="creature-frame" />}
-                <span>{creature.risk} · {creature.phase === 'night' ? 'ніч' : 'день'}</span>
+                <span>{creature.risk} · {creature.phase === 'night' ? 'ніч' : creature.phase === 'day' ? 'день' : 'будь-коли'}</span>
                 <strong>{creature.title}</strong>
                 {!creature.art?.path && <small>ЗОБРАЖЕННЯ ЩЕ НЕ ДОДАНЕ</small>}
               </div>
               <div className="creature-card-body">
                 <p className="creature-description">{creature.description}</p>
                 {creature.stats
-                  ? <div className="creature-stat-grid"><div><span>КЗ</span><strong>{creature.stats.armorClass}</strong></div><div><span>HP</span><strong>{creature.stats.hitPoints}</strong></div><div><span>Атака</span><strong>+{creature.stats.attackBonus}</strong></div><div><span>Шкода</span><strong>{creature.stats.damage}</strong></div></div>
+                  ? <div className="creature-stat-grid"><div><span>КЗ</span><strong>{creature.stats.armorClass}</strong></div><div><span>HP</span><strong>{creature.stats.hitPoints}{creature.soloHitPoints ? '/' + creature.soloHitPoints : ''}</strong></div><div><span>Атака</span><strong>+{creature.stats.attackBonus}</strong></div><div><span>Шкода</span><strong>{creature.stats.damage}{creature.stats.soloDamage ? '/' + creature.stats.soloDamage : ''}</strong></div></div>
                   : <p className="creature-no-stats">Явище не має AC або HP; використовуйте шкалу успіхів.</p>}
                 <section className="creature-action-list"><p className="eyebrow">ХОДИ ЗА ТРИ ДІЇ</p>{creature.actions.map((action) => <p key={action.name}><strong>{action.name} · {action.cost}</strong> — {action.effect}</p>)}</section>
-                <div className="creature-resolution"><p className="eyebrow">ПРОХІД БЕЗ БОЮ</p><p>{creature.nonCombatResolution}</p></div>
+                <div className="creature-resolution"><p className="eyebrow">{creature.forced ? 'ЛИШЕ БІЙ АБО СТЕЛС' : 'ПРОХІД БЕЗ БОЮ'}</p><p>{creature.nonCombatResolution}</p></div>
                 <p className="creature-solo-note"><strong>Соло:</strong> {creature.soloRule}</p>
                 <label className="creature-status-select"><span>Статус у кампанії</span><select value={status} onChange={(event) => dispatch({ type: 'set-encounter-status', encounterId: creature.id, status: event.target.value as EncounterStatus })}>{Object.entries(encounterStatusLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
                 {creature.retreatCondition && <details className="creature-retreat"><summary>Умова відступу</summary><p>{creature.retreatCondition}</p></details>}

@@ -1,11 +1,11 @@
 import { useState, type Dispatch } from 'react';
 import { threatEvents } from '../../content/adventure/guide';
-import { safeRestAnchorIds, type CampaignAction, type CampaignState } from '../campaign/campaign-state';
+import { isSafeRest, type CampaignAction, type CampaignState } from '../campaign/campaign-state';
 
 /* Threat 3 and 4 are not just numbers: something attacks at once, and the threat then falls back to 2. */
 export function ThreatEvent({ campaign, dispatch }: { campaign: CampaignState; dispatch: Dispatch<CampaignAction> }) {
   const [hurtIds, setHurtIds] = useState<string[]>([]);
-  if (campaign.threat < 3 || (campaign.threat === 3 && safeRestAnchorIds.has(campaign.currentAnchorId))) return null;
+  if (campaign.threat < 3 || (campaign.threat === 3 && isSafeRest(campaign))) return null;
   const event = threatEvents[campaign.threat as 3 | 4];
   const toggle = (id: string) => setHurtIds(hurtIds.includes(id) ? hurtIds.filter((entry) => entry !== id) : campaign.threat === 3 ? [id] : [...hurtIds, id]);
   return (

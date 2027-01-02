@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { navItems, type AppSection } from './navigation';
 import { adventureContentSummary } from '../content/adventure';
 import { useCampaign } from '../storage/campaign-provider';
-import { safeRestAnchorIds, watches, type CampaignAction, type CampaignState } from '../features/campaign/campaign-state';
+import { isSafeRest, watches, type CampaignAction, type CampaignState } from '../features/campaign/campaign-state';
 import { nodes } from '../content/adventure/nodes';
 import { CampaignManager } from '../features/campaign/CampaignManager';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -117,7 +117,7 @@ function SessionDashboard({ campaign, visitedNodes, onOpenMap }: { campaign: Cam
   const { dispatch } = useCampaign();
   const { basemap: previewBasemap } = useOsmBasemap();
   const [pendingClockAction, setPendingClockAction] = useState<{ action: CampaignAction; title: string; message: string } | null>(null);
-  const isSafeRestLocation = safeRestAnchorIds.has(campaign.currentAnchorId);
+  const isSafeRestLocation = isSafeRest(campaign);
 
   function moveWatch(direction: -1 | 1) {
     const targetIndex = ((campaign.watchIndex + direction + 6) % 6) as 0 | 1 | 2 | 3 | 4 | 5;
@@ -301,9 +301,9 @@ function SessionDashboard({ campaign, visitedNodes, onOpenMap }: { campaign: Cam
           <li><b>Зіграйте дзвін і пробудження.</b> Герої чують сигнал, помічають туман і знаходять перше повідомлення. Дайте їм обрати маршрут.</li>
           <li><b>На місці відкрийте картку й огляд.</b> Коли герої дослідили місце, натисніть «Оглянути»: гарантовані факти для поточної фази додаються в журнал без кидка; огляд коштує одну варту.</li>
           <li><b>На переході ДМ обирає подію.</b> Рекомендація за фазою, місцем і ризиком не потрапляє в сцену автоматично. Подія дороги зазвичай входить у варту переходу.</li>
-          <li><b>Показуйте обидві фази.</b> День дає тихі місця для пошуку; ніч — інші факти й небезпеки. Перехід часу може змінити сцену та потребує підтвердження.</li>
+          <li><b>Показуйте обидві фази.</b> На північному боці колій усе потрібне доступне і вдень, і вночі. За коліями завжди ніч, доки герої не впораються. Перехід часу потребує підтвердження.</li>
           <li><b>Ведіть підказки й речі.</b> Журнал відділяє докази від гіпотез. На аркуші персонажів предмети знаходять у вказаних місцях, розміщують у слотах і витрачають ліміти за рішенням ДМ.</li>
-          <li><b>Після 2–3 важливих місць</b> можна підвищити героїв до рівня 2 під час відпочинку. Фінал веде до промислової зони; ціль — зупинити викривлення й повернутися додому.</li>
+          <li><b>На вокзалі</b> герої спиняють поїзд-привид зеленим світлом: до того жоден перехід через колії не працює. Після цієї сцени вони отримують 2-й рівень і всі HP. Далі вони обирають церкву, замок або обидва шляхи. Фінал веде до промислової зони; ціль — зупинити викривлення й повернутися додому.</li>
         </ol>
         <p>Історичні факти з джерелами є в картках місць; магічні й техногенні пояснення — вигадка пригоди. Таємницю радіоголосу розкривайте лише після незалежних зачіпок.</p>
       </details>

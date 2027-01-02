@@ -3,9 +3,12 @@ import { ArtImage } from '../../components/ArtImage';
 import { failurePrices } from '../../content/adventure/guide';
 import { encounters } from '../../content/adventure/encounters';
 import { items } from '../../content/adventure/items';
-import { routes } from '../../content/adventure/routes';
 import type { CampaignAction, CampaignState } from '../campaign/campaign-state';
-import { FINALE_ID, GATE_ENCOUNTER_ID, gatePassed, heroLosableItems, requiredSuccesses } from './guide-logic';
+import type { Encounter } from '../../data/content-types';
+import { FallHints } from './FallHints';
+import { ForcedEncounterScreen } from './ForcedEncounterScreen';
+import type { RollPreset } from './GuideDialogs';
+import { enemyHp, enemyMaxHp, heroLosableItems, requiredSuccesses } from './guide-logic';
 import { plainRules } from './plain-rules';
 
 const approaches = [
@@ -14,26 +17,32 @@ const approaches = [
   { title: 'Прослизнути чи втекти', text: 'Акробатика, Атлетика або Схованість' },
 ] as const;
 
-export function EncounterScreen({ encounterId, campaign, dispatch, onRoll }: { encounterId: string; campaign: CampaignState; dispatch: Dispatch<CampaignAction>; onRoll: () => void }) {
-  const [failed, setFailed] = useState<false | 'price' | 'item' | 'hp'>(false);
-  const [creatureHp, setCreatureHp] = useState<number | null>(null);
+interface EncounterProps { campaign: CampaignState; dispatch: Dispatch<CampaignAction>; onRoll: (preset?: RollPreset) => void }
+
+export function EncounterScreen({ encounterId, ...props }: EncounterProps & { encounterId: string }) {
   const encounter = encounters.find((candidate) => candidate.id === encounterId);
   if (!encounter) return null;
+  return encounter.forced ? <ForcedEncounterScreen encounter={encounter} {...props} /> : <OpenEncounterScreen encounter={encounter} {...props} />;
+}
+
+/* A scene with several ways out: talk, trick, slip away or fight. */
+function OpenEncounterScreen({ encounter, campaign, dispatch, onRoll }: EncounterProps & { encounter: Encounter }) {
+  const [failed, setFailed] = useState<false | 'price' | 'item' | 'hp'>(false);
   const required = requiredSuccesses(campaign, encounter);
   const successes = Math.min(required, campaign.guide?.encounterSuccesses?.[encounter.id] ?? 0);
   const stats = encounter.stats;
-  const maxHp = (campaign.mode === 'solo' ? encounter.soloHitPoints : undefined) ?? stats?.hitPoints ?? 0;
-  const hp = creatureHp ?? maxHp;
+  const maxHp = enemyMaxHp(campaign, encounter);
+  const hp = enemyHp(campaign, encounter);
+  const setCreatureHp = (value: number) => dispatch({ type: 'guide-enemy-hp', encounterId: encounter.id, hp: value });
+  const answer = encounter.solvedByClue;
+  const answerKnown = Boolean(answer && campaign.knownClueIds.includes(answer.clueId));
   const won = successes >= required || (Boolean(stats) && hp === 0);
-  const isGate = encounter.id === GATE_ENCOUNTER_ID && !gatePassed(campaign) && campaign.currentAnchorId === 'industrial-edge';
-  const gateRoute = routes.find((route) => route.id === 'arena-to-industrial');
-  const stages = encounter.stages?.slice(0, required) ?? [];
-  const calmScene = encounter.phase === 'day' && encounter.kind === 'scene';
+  const calmScene = encounter.kind === 'scene' && (encounter.phase === 'day' || encounter.disposition === 'neutral');
   const losable = heroLosableItems(campaign);
   const solo = campaign.mode === 'solo';
   const turnRule = solo
     ? 'Після ходу героя істота робить одну дію зі списку, а наступного разу бере наступну. Якщо герой щойно заплатив ціну невдачі, істота цей хід пропускає.'
-    : 'Коли сходили всі гравці, істота робить ' + (isGate ? 'дві дії' : 'одну дію') + ' зі списку, а наступного раунду бере наступн' + (isGate ? 'і' : 'у') + '. Ціну невдачі гравець платить окремо.';
+    : 'Коли сходили всі гравці, істота робить одну дію зі списку, а наступного раунду бере наступну. Ціну невдачі гравець платить окремо.';
   const loot = items.filter((item) => encounter.lootItemIds?.includes(item.id));
   const count = (delta: -1 | 1) => { setFailed(false); dispatch({ type: 'guide-encounter-success', encounterId: encounter.id, delta, required }); };
 
@@ -42,14 +51,25 @@ export function EncounterScreen({ encounterId, campaign, dispatch, onRoll }: { e
       <div className="guide-main">
         <section className={'guide-place' + (encounter.art?.path ? '' : ' is-plain')}>
           {encounter.art?.path && <ArtImage path={encounter.art.path} alt={encounter.art.alt} eager />}
-          <div><h2>{encounter.title}</h2><p><b>Опиши своїми словами.</b> {encounter.description}</p>{encounter.disposition === 'neutral' && <p>Ця істота не ворог. Вона радше поговорить, ніж нападе.</p>}</div>
+          <div><h2>{encounter.title}</h2><p><b>Опиши своїми словами.</b> {encounter.description}</p>{encounter.disposition === 'neutral' && encounter.kind !== 'scene' && <p>Ця істота не ворог. Вона радше поговорить, ніж нападе.</p>}</div>
         </section>
+
+        {answer && !won && <section className="guide-note">
+          <p>{answerKnown ? answer.withClue : answer.withoutClue}</p>
+          <button type="button" className={'guide-button' + (answerKnown ? ' is-main' : '')} onClick={() => {
+            if (!answerKnown) {
+              dispatch({ type: 'advance-watch', count: 1 });
+              dispatch({ type: 'reveal-clue', clueId: answer.clueId });
+            }
+            dispatch({ type: 'guide-finish-encounter', encounterId: encounter.id, status: 'completed' });
+          }}>{answerKnown ? 'Герої назвали ім’я' : 'Шукати довше: минає одна варта'}</button>
+        </section>}
 
         <section className="guide-step">
           <h3><span>1</span>Запитай: «Що ви робите?»</h3>
           <p><b>Найкраще спрацює.</b> {plainRules(encounter.nonCombatResolution)}</p>
           <div className="guide-approaches">{approaches.map((entry) => <div key={entry.title}><b>{entry.title}</b><p>{entry.text}</p></div>)}</div>
-          <p>Складність 14, якщо в описі не вказано іншої. Один кидок героя за хід може дати один успіх. {isGate ? 'Дуже вдала ідея дає один успіх без кидка, але лише раз за цю сутичку: решту кроків герої кидають.' : 'Якщо ідея дуже вдала, зарахуй успіх без кидка.'} <button type="button" className="guide-link" onClick={onRoll}>Кинути перевірку</button></p>
+          <p>Складність 14, якщо в описі не вказано іншої. Один кидок героя за хід може дати один успіх. Якщо ідея дуже вдала, зарахуй успіх без кидка. <button type="button" className="guide-link" onClick={() => onRoll()}>Кинути перевірку</button></p>
         </section>
 
         <section className="guide-step">
@@ -58,7 +78,6 @@ export function EncounterScreen({ encounterId, campaign, dispatch, onRoll }: { e
             {Array.from({ length: required }, (_, index) => <i key={index} className={index < successes ? 'is-filled' : ''} />)}
             <strong>{successes} із {required} успіхів</strong>
           </div>
-          {stages.length > 0 && <ol className="guide-turn">{stages.map((stage, index) => <li key={stage} className={index < successes ? 'is-past' : index === successes ? 'is-now' : ''}>{stage}</li>)}</ol>}
           {won
             ? <div className="guide-note"><p><b>Герої впоралися!</b> {loot.length > 0 && 'Нагорода: ' + loot.map((item) => item.name).join(', ') + '. Віддай її на екрані сцени.'}</p><button type="button" className="guide-button is-main" onClick={() => dispatch({ type: 'guide-finish-encounter', encounterId: encounter.id, status: 'completed' })}>Завершити зустріч</button></div>
             : <div className="guide-choices"><button type="button" className="guide-button is-main" onClick={() => count(1)}>Вийшло: +1 успіх</button><button type="button" className="guide-button" aria-expanded={Boolean(failed)} onClick={() => setFailed('price')}>Не вийшло</button></div>}
@@ -86,6 +105,7 @@ export function EncounterScreen({ encounterId, campaign, dispatch, onRoll }: { e
       </div>
 
       <aside className="guide-side">
+        <FallHints campaign={campaign} dispatch={dispatch} />
         {stats && <section className="guide-card">
           <h3>Якщо дійшло до бійки</h3>
           <p>Герой кидає d20 і додає бонус атаки. Влучає, якщо вийшло не менше за <b>{stats.armorClass}</b>. Шкода: 1d4 рукою чи дрібною річчю, 1d6 ключкою або ломиком.</p>
@@ -95,7 +115,6 @@ export function EncounterScreen({ encounterId, campaign, dispatch, onRoll }: { e
         </section>}
         {encounter.retreatCondition && <section className="guide-card"><h3>Коли все закінчується</h3><p>{plainRules(encounter.retreatCondition)}</p></section>}
         {encounter.tactics && <section className="guide-card is-secret"><h3>Не кажи гравцям</h3><p>{plainRules(encounter.tactics)}</p></section>}
-        {isGate && gateRoute && <section className="guide-card"><h3>Не хочуть битися далі?</h3><p>Герої можуть прорватися силою: проходять браму, але кожен втрачає 2 HP.</p><button type="button" className="guide-button" onClick={() => dispatch({ type: 'guide-break-through', encounterId: encounter.id, routeId: gateRoute.id, toAnchorId: FINALE_ID })}>Прорватися: −2 HP кожному</button></section>}
         <section className="guide-card"><h3>Герої хочуть піти?</h3><p>Це теж добрий вибір. До зустрічі можна повернутися пізніше.</p><button type="button" className="guide-button" onClick={() => dispatch({ type: 'guide-finish-encounter', encounterId: encounter.id, status: 'withdrew' })}>Герої відступили</button></section>
       </aside>
     </div>

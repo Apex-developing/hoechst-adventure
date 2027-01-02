@@ -49,7 +49,7 @@ export function GuideView({ campaign, dispatch, onOpenMap, onOpenPrint, onOpenSh
 
       {!started ? <PrepView campaign={campaign} dispatch={dispatch} onOpenPrint={onOpenPrint} onOpenSheets={onOpenSheets} onOpenCampaigns={onOpenCampaigns} />
         : finished ? <EpilogueView campaign={campaign} dispatch={dispatch} />
-          : encounterId ? <EncounterScreen key={encounterId} encounterId={encounterId} campaign={campaign} dispatch={dispatch} onRoll={() => openRoll()} />
+          : encounterId ? <EncounterScreen key={encounterId} encounterId={encounterId} campaign={campaign} dispatch={dispatch} onRoll={(preset) => openRoll(preset ?? null)} />
             : campaign.currentAnchorId === FINALE_ID ? <FinaleView campaign={campaign} dispatch={dispatch} onRoll={openRoll} />
               : <SceneView key={screen} campaign={campaign} dispatch={dispatch} />}
 

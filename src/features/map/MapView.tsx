@@ -3,7 +3,7 @@ import { ArtImage } from '../../components/ArtImage';
 import { Application, Circle, Container, Graphics, Text } from 'pixi.js';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { nodes } from '../../content/adventure/nodes';
-import { routes, transitAnchors } from '../../content/adventure/routes';
+import { crossingRouteIds, routes, transitAnchors } from '../../content/adventure/routes';
 import { NodeCard } from '../locations/NodeCard';
 import type { CampaignAction, CampaignState } from '../campaign/campaign-state';
 import { watches } from '../campaign/campaign-state';
@@ -351,7 +351,7 @@ export function MapView({ campaign, dispatch }: MapViewProps) {
               const isBlocked = campaign.blockedRouteIds.includes(route.id);
               return (
                 <article className={'map-route-card ' + (isBlocked ? 'is-route-blocked' : '')} key={route.id}>
-                  <div className="map-route-card-copy"><strong>{destination?.label ?? route.label}</strong><span>{campaign.phase === 'day' ? route.dayNote : route.nightNote}</span></div>
+                  <div className="map-route-card-copy"><strong>{destination?.label ?? route.label}</strong><span>{isBlocked && crossingRouteIds.includes(route.id) ? 'Колії закриті, доки герої не спинять поїзд-привид на вокзалі. Не відчиняй вручну без потреби.' : campaign.phase === 'day' ? route.dayNote : route.nightNote}</span></div>
                   <div className="map-route-actions">
                     <button className="secondary-button" type="button" disabled={isBlocked} onClick={() => travel(route.id, destinationId)}>Перейти · {route.defaultWatchCost + (chargeExtraWatch ? 1 : 0) === 0 ? 'поруч' : route.defaultWatchCost + (chargeExtraWatch ? 1 : 0) + (route.defaultWatchCost + (chargeExtraWatch ? 1 : 0) === 1 ? ' варта' : ' варти')}</button>
                     <button className="route-status-button" type="button" onClick={() => dispatch({ type: 'set-route-blocked', routeId: route.id, blocked: !isBlocked })}>{isBlocked ? 'Відкрити' : 'Закрити'}</button>

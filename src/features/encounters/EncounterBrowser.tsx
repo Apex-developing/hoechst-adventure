@@ -111,10 +111,10 @@ export function EncounterBrowser({ campaign, dispatch }: EncounterBrowserProps) 
               <div className="encounter-card-body">
                 <div className="encounter-card-heading"><span className={'encounter-risk risk-' + encounter.risk.replace('-', '')}>{riskBandLabels[encounter.risk]}</span>{isRecommended ? <span className="encounter-recommended">Пасує до загрози</span> : <span className="encounter-outside-risk">За межами орієнтира</span>}</div>
                 <p className="encounter-description">{encounter.description}</p>
-                {encounter.stats && <div className="encounter-stats"><span>КЗ <b>{encounter.stats.armorClass}</b></span><span>HP <b>{encounter.stats.hitPoints}</b></span><span>Атака <b>+{encounter.stats.attackBonus}</b></span><span>Шкода <b>{encounter.stats.damage}</b></span></div>}
+                {encounter.stats && <div className="encounter-stats"><span>КЗ <b>{encounter.stats.armorClass}</b></span><span>HP <b>{encounter.stats.hitPoints}{encounter.soloHitPoints ? ' / соло ' + encounter.soloHitPoints : ''}</b></span><span>Атака <b>+{encounter.stats.attackBonus}</b></span><span>Шкода <b>{encounter.stats.damage}{encounter.stats.soloDamage ? ' / соло ' + encounter.stats.soloDamage : ''}</b></span></div>}
                 <div className="encounter-actions-list"><p className="eyebrow">ТРИ ДІЇ</p>{encounter.actions.map((action, index) => <p key={action.name}><b>{index + 1}.</b> {action.name} · {action.cost} дія — {action.effect}</p>)}</div>
-                <div className="encounter-resolution"><p className="eyebrow">МОЖНА БЕЗ БОЮ</p><p>{encounter.nonCombatResolution}</p></div>
-                {encounter.disposition === 'neutral' && <p className="encounter-neutral"><strong>Нейтральна істота:</strong> торгується, попереджає або випробовує; бій — лише якщо герої нападуть.</p>}
+                <div className="encounter-resolution"><p className="eyebrow">{encounter.forced ? 'ЛИШЕ БІЙ АБО СТЕЛС' : 'МОЖНА БЕЗ БОЮ'}</p><p>{encounter.nonCombatResolution}</p></div>
+                {encounter.disposition === 'neutral' && encounter.kind !== 'scene' && <p className="encounter-neutral"><strong>Нейтральна істота:</strong> торгується, попереджає або випробовує; бій — лише якщо герої нападуть.</p>}
                 {encounter.tactics && <p className="encounter-tactics"><strong>Порада:</strong> {encounter.tactics}</p>}
                 {encounter.lootItemIds && encounter.lootItemIds.length > 0 && <p className="encounter-loot"><strong>Знахідка після сцени:</strong> {encounter.lootItemIds.map((id) => items.find((item) => item.id === id)?.name ?? id).join(', ')}</p>}
                 {encounter.retreatCondition && <p className="encounter-retreat"><strong>Коли відступає:</strong> {encounter.retreatCondition}</p>}

@@ -1,4 +1,5 @@
 import { clues, nodes, routes } from '../../content/adventure';
+import { crossingRouteIds, southAnchorIds } from '../../content/adventure/routes';
 import { encounters } from '../../content/adventure/encounters';
 import { items } from '../../content/adventure/items';
 import { npcs } from '../../content/adventure/npcs';
@@ -9,7 +10,7 @@ import {
   encounterStatusLabels,
   itemStatusLabels,
   npcStatusLabels,
-  safeRestAnchorIds,
+  isSafeRest,
   watches,
   type CampaignAction,
   type CampaignState,
@@ -43,9 +44,13 @@ function advanceTime(state: CampaignState, count: number): CampaignState {
   if (count === 0) return state;
   let watchIndex = state.watchIndex;
   let cycle = state.cycle;
+  let threat = state.threat;
   for (let step = 0; step < Math.abs(count); step += 1) {
     if (count >= 0) {
-      if (watchIndex === 5) {
+      if (watchIndex === 5 && state.guide?.crossed) {
+        /* South of the railway dawn does not come: every further watch only makes the night worse. */
+        threat = Math.min(4, threat + 1) as CampaignState['threat'];
+      } else if (watchIndex === 5) {
         watchIndex = 0;
         cycle += 1;
       } else {
@@ -61,7 +66,7 @@ function advanceTime(state: CampaignState, count: number): CampaignState {
     }
   }
   const phase = watches[watchIndex].phase;
-  const next = { ...state, watchIndex, cycle, phase, phaseOverride: null };
+  const next = { ...state, watchIndex, cycle, phase, threat, phaseOverride: null };
   return appendLog(
     next,
     count >= 0
@@ -87,6 +92,35 @@ function loseHp(state: CampaignState, characterIds: readonly string[], amount: n
 /* Armour counts only while it is worn on the body. */
 function wornArmor(equipment: CampaignState['characters'][number]['equipment']) {
   return (equipment ?? []).reduce((bonus, placement) => bonus + (placement.slot === 'body' ? items.find((item) => item.id === placement.itemId)?.armorBonus ?? 0 : 0), 0);
+}
+
+/* The heroes come round in the last safe place they know. */
+function lastSafeAnchor(state: CampaignState) {
+  const been = (anchorId: string) => state.currentAnchorId === anchorId || Boolean(state.nodeProgress[anchorId]);
+  if (!southAnchorIds.has(state.currentAnchorId)) return been('police-station') || !been('home-base') ? 'police-station' : 'home-base';
+  if (been('caretaker-house')) return 'caretaker-house';
+  if (encounterClosed(state, 'main-toll-keeper')) return 'schloss-riverside-door';
+  return 'altstadt-gateway';
+}
+
+function encounterClosed(state: CampaignState, encounterId: string) {
+  const status = state.encounterStatuses[encounterId];
+  return status === 'completed' || status === 'overcome';
+}
+
+/* Second level and full HP: the reward for opening the way across the railway. */
+function levelUpAndHeal(state: CampaignState): CampaignState {
+  return {
+    ...state,
+    characters: state.characters.map((character) => {
+      const maxHp = character.level === 1 ? character.maxHp + 5 : character.maxHp;
+      return { ...character, level: 2 as const, maxHp, hp: maxHp };
+    }),
+  };
+}
+
+function openCrossing(state: CampaignState): CampaignState {
+  return { ...state, blockedRouteIds: state.blockedRouteIds.filter((routeId) => !crossingRouteIds.includes(routeId)) };
 }
 
 function addKnownClue(state: CampaignState, clueId: string) {
@@ -146,13 +180,13 @@ export function campaignReducer(state: CampaignState, action: CampaignAction): C
       break;
     }
     case 'short-rest': {
-      if (!safeRestAnchorIds.has(state.currentAnchorId)) return state;
+      if (!isSafeRest(state)) return state;
       next = advanceTime(state, 1);
       next = appendLog(next, 'Короткий перепочинок завершено; ДМ окремо застосовує відновлення HP.', 'campaign');
       break;
     }
     case 'long-rest': {
-      if (!safeRestAnchorIds.has(state.currentAnchorId)) return state;
+      if (!isSafeRest(state)) return state;
       next = advanceTime(state, 3);
       next = {
         ...next,
@@ -179,8 +213,18 @@ export function campaignReducer(state: CampaignState, action: CampaignAction): C
         || state.blockedRouteIds.includes(route.id)
         || (route.access === 'hidden' && !state.revealedRouteIds.includes(route.id))
       ) return state;
-      next = { ...state, currentAnchorId: destinationId };
+      /* A creature the heroes slipped past stands guard again when they come back. */
+      const waiting = new Set(encounters.filter((encounter) => encounter.forced && encounter.nodeIds.includes(destinationId)).map((encounter) => encounter.id));
+      next = {
+        ...state,
+        currentAnchorId: destinationId,
+        guide: { ...state.guide, previousAnchorId: state.currentAnchorId, sneakedIds: state.guide?.sneakedIds?.filter((id) => !waiting.has(id)) },
+      };
       next = advanceTime(next, route.defaultWatchCost + (action.chargeExtraWatch ? 1 : 0));
+      if (southAnchorIds.has(destinationId) && !southAnchorIds.has(state.currentAnchorId) && !state.guide?.crossed) {
+        next = { ...next, watchIndex: 3, phase: 'night', phaseOverride: null, guide: { ...next.guide, crossed: true } };
+        next = appendLog(next, 'Герої перейшли колії. Б’є дзвін, і настає ніч: вона не скінчиться, доки герої не впораються.', 'time', destinationId);
+      }
       next = appendLog(next, 'Перехід маршрутом «' + route.label + '».' + (route.defaultWatchCost ? ' Подія в дорозі входить у варту.' : ' Це поруч: час не минає.'), 'travel', destinationId);
       break;
     }
@@ -387,9 +431,11 @@ export function campaignReducer(state: CampaignState, action: CampaignAction): C
       /* In the guided mode looking around is included in the move. */
       const node = nodes.find((candidate) => candidate.id === state.currentAnchorId);
       const progress = node ? state.nodeProgress[node.id] ?? { dayVisited: false, nightVisited: false, completed: false } : null;
+      /* From the dungeons the heroes see the little door to the river and the path behind it. */
+      const riverPath = action.toAnchorId === 'schloss-dungeons' ? ['riverside-door-to-dungeons', 'industrial-to-riverside-door'] : [];
       const prepared: CampaignState = {
         ...state,
-        revealedRouteIds: [...new Set([...state.revealedRouteIds, action.routeId])],
+        revealedRouteIds: [...new Set([...state.revealedRouteIds, action.routeId, ...riverPath])],
         nodeProgress: node && progress
           ? { ...state.nodeProgress, [node.id]: { ...progress, dayVisited: progress.dayVisited || state.phase === 'day', nightVisited: progress.nightVisited || state.phase === 'night' } }
           : state.nodeProgress,
@@ -402,12 +448,12 @@ export function campaignReducer(state: CampaignState, action: CampaignAction): C
       break;
     }
     case 'guide-wait': {
-      if (state.phase === action.until) return state;
+      if (state.phase === action.until || state.guide?.crossed) return state;
       const target = action.until === 'night' ? 3 : 0;
       const steps = (target - state.watchIndex + 6) % 6;
       next = steps === 0 ? { ...state, phase: action.until, phaseOverride: null } : advanceTime(state, steps);
       next = shiftThreatWithNight(state, next);
-      if (safeRestAnchorIds.has(state.currentAnchorId) && state.threat < 4) {
+      if (isSafeRest(state) && state.threat < 4) {
         next = { ...next, characters: next.characters.map((character) => ({ ...character, hp: character.maxHp })) };
         next = appendLog(next, (action.until === 'night' ? 'Герої перепочили до ночі' : 'Герої переночували') + ' в безпечному місці й відновили всі HP.', 'campaign');
       } else {
@@ -421,7 +467,13 @@ export function campaignReducer(state: CampaignState, action: CampaignAction): C
       next = {
         ...state,
         encounterStatuses: { ...state.encounterStatuses, [encounter.id]: 'in-play' },
-        guide: { ...state.guide, activeEncounterId: encounter.id },
+        guide: {
+          ...state.guide,
+          activeEncounterId: encounter.id,
+          encounterMode: null,
+          /* A creature put back into play after it was beaten starts with full HP. */
+          encounterHp: state.guide?.encounterHp?.[encounter.id] === 0 ? { ...state.guide.encounterHp, [encounter.id]: encounter.stats ? (state.mode === 'solo' ? encounter.soloHitPoints ?? encounter.stats.hitPoints : encounter.stats.hitPoints) : 0 } : state.guide?.encounterHp,
+        },
       };
       next = appendLog(next, 'Почалася зустріч: ' + encounter.title + '.', 'encounter');
       break;
@@ -442,26 +494,92 @@ export function campaignReducer(state: CampaignState, action: CampaignAction): C
       next = {
         ...state,
         encounterStatuses: { ...state.encounterStatuses, [encounter.id]: action.status },
-        guide: { ...state.guide, activeEncounterId: null },
+        guide: { ...state.guide, activeEncounterId: null, encounterMode: null },
       };
-      next = appendLog(next, encounter.title + (action.status === 'completed' ? ': зустріч розв’язано.' : ': герої відступили.'), 'encounter');
+      if (encounter.forced && action.status === 'overcome') next = { ...next, threat: Math.max(0, next.threat - 1) as CampaignState['threat'] };
+      next = appendLog(next, encounter.title + (action.status === 'completed' ? ': зустріч розв’язано.' : action.status === 'overcome' ? ': ворога здолано, загроза спадає на 1.' : ': герої відступили.'), 'encounter');
       break;
     }
     case 'guide-shortcut': {
       const itemStatuses = { ...state.itemStatuses };
-      for (const itemId of ['church-medallion', 'lighthouse-lens']) {
-        if (!itemStatuses[itemId] || itemStatuses[itemId] === 'available') itemStatuses[itemId] = 'collected';
-      }
-      const timed = state.phase === 'night' && !state.phaseOverride ? state : { ...state, watchIndex: 5 as WatchIndex, phase: 'night' as Phase, phaseOverride: null };
+      const held = (itemId: string) => Boolean(itemStatuses[itemId]) && itemStatuses[itemId] !== 'available' && itemStatuses[itemId] !== 'removed';
+      if (!held('church-medallion') && !held('lighthouse-lens')) itemStatuses['church-medallion'] = 'collected';
+      const ready = state.characters.some((character) => character.level === 1) ? levelUpAndHeal(state) : state;
+      const timed = openCrossing(ready.phase === 'night' && !ready.phaseOverride ? ready : { ...ready, watchIndex: 5 as WatchIndex, phase: 'night' as Phase, phaseOverride: null });
       /* Time is short, so the fight at the gate is skipped as well. */
-      next = { ...timed, itemStatuses, encounterStatuses: { ...state.encounterStatuses, 'industrial-shadow': 'removed' }, currentAnchorId: 'industrial-edge', guide: { ...state.guide, activeEncounterId: null } };
-      next = appendLog(next, 'Шлях скорочено: герої біля промзони з обома ключами.', 'travel');
+      next = { ...timed, itemStatuses, encounterStatuses: { ...state.encounterStatuses, 'industrial-shadow': 'removed' }, currentAnchorId: 'industrial-edge', guide: { ...state.guide, activeEncounterId: null, encounterMode: null, crossed: true } };
+      next = appendLog(next, 'Шлях скорочено: герої біля промзони, браму вже ніхто не стереже.', 'travel');
       break;
     }
-    case 'guide-break-through': {
-      const hurt = loseHp(state, state.characters.map((character) => character.id), 2);
-      const travelled = campaignReducer({ ...hurt, encounterStatuses: { ...hurt.encounterStatuses, [action.encounterId]: 'withdrew' }, guide: { ...hurt.guide, activeEncounterId: null } }, { type: 'guide-travel', routeId: action.routeId, toAnchorId: action.toAnchorId });
-      next = appendLog(travelled, 'Герої прорвалися силою: кожен втратив 2 HP.', 'encounter');
+    case 'guide-encounter-mode':
+      next = { ...state, guide: { ...state.guide, encounterMode: action.mode } };
+      next = appendLog(next, action.mode === 'caught' ? 'Прокрастися не вийшло: починається бій, ворог ходить першим.' : 'Герої обрали бій.', 'encounter');
+      break;
+    case 'guide-sneak': {
+      const encounter = encounters.find((candidate) => candidate.id === action.encounterId);
+      if (!encounter?.forced) return state;
+      next = {
+        ...state,
+        encounterStatuses: { ...state.encounterStatuses, [encounter.id]: 'prepared' },
+        guide: { ...state.guide, activeEncounterId: null, encounterMode: null, sneakedIds: [...new Set([...(state.guide?.sneakedIds ?? []), encounter.id])] },
+      };
+      next = appendLog(next, encounter.title + ': герої прокралися повз. Ворог лишився на місці.', 'encounter');
+      break;
+    }
+    case 'guide-enemy-hp': {
+      const encounter = encounters.find((candidate) => candidate.id === action.encounterId);
+      if (!encounter) return state;
+      const hp = Math.max(0, Math.round(action.hp));
+      next = { ...state, guide: { ...state.guide, encounterHp: { ...state.guide?.encounterHp, [encounter.id]: hp } } };
+      next = appendLog(next, encounter.title + ': лишилося HP ' + hp + '.', 'encounter');
+      break;
+    }
+    case 'guide-flee': {
+      const encounter = encounters.find((candidate) => candidate.id === action.encounterId);
+      if (!encounter) return state;
+      const back = state.guide?.previousAnchorId ?? state.currentAnchorId;
+      next = {
+        ...state,
+        currentAnchorId: back,
+        encounterStatuses: { ...state.encounterStatuses, [encounter.id]: 'withdrew' },
+        guide: { ...state.guide, activeEncounterId: null, encounterMode: null, previousAnchorId: null },
+      };
+      next = appendLog(next, encounter.title + ': герої втекли туди, звідки прийшли.', 'encounter', back);
+      break;
+    }
+    case 'guide-defeat': {
+      const activeId = state.guide?.activeEncounterId;
+      const back = lastSafeAnchor(state);
+      const threat = Math.min(4, state.threat + 1) as CampaignState['threat'];
+      next = advanceTime({
+        ...state,
+        currentAnchorId: back,
+        encounterStatuses: activeId ? { ...state.encounterStatuses, [activeId]: 'withdrew' } : state.encounterStatuses,
+        characters: state.characters.map((character) => ({ ...character, hp: Math.max(character.hp, Math.ceil(character.maxHp / 2)) })),
+        guide: { ...state.guide, activeEncounterId: null, encounterMode: null, previousAnchorId: null },
+      }, 1);
+      /* One defeat costs one step of threat, even on the last watch of the long night. */
+      next = { ...next, threat };
+      next = appendLog(next, 'Герої впали й отямилися в безпечному місці: минула варта, загроза +1, у кожного щонайменше половина HP.', 'encounter', back);
+      break;
+    }
+    case 'guide-open-crossing': {
+      next = levelUpAndHeal(openCrossing(state));
+      next = {
+        ...next,
+        threat: Math.min(4, state.threat + (action.missingOne ? 1 : 0)) as CampaignState['threat'],
+        encounterStatuses: { ...next.encounterStatuses, 'ghost-train': 'completed' },
+        npcStatuses: { ...next.npcStatuses, 'station-keeper': 'helping' },
+      };
+      next = addKnownClue(addKnownClue(next, 'radio-signal-not-dispatch'), 'station-paths-tangled');
+      next = appendLog(next, 'Поїзд спинився, галерея відкрита.' + (action.missingOne ? ' Одної речі бракувало: загроза +1.' : '') + ' Герої отримали 2-й рівень і всі HP.', 'campaign');
+      break;
+    }
+    case 'guide-rest': {
+      if (!isSafeRest(state) || state.threat === 4) return state;
+      next = advanceTime(state, 1);
+      next = { ...next, characters: next.characters.map((character) => ({ ...character, hp: character.maxHp })) };
+      next = appendLog(next, 'Герої перепочили в безпечному місці й відновили всі HP.', 'campaign');
       break;
     }
     case 'guide-threat-event': {
@@ -510,10 +628,10 @@ export function campaignReducer(state: CampaignState, action: CampaignAction): C
         next = { ...next, phase: fresh.phase, phaseOverride: null, watchIndex: fresh.watchIndex, cycle: 0, threat: 0 };
       }
       if (scopes.has('map')) {
-        next = { ...next, currentAnchorId: fresh.currentAnchorId, nodeProgress: {}, blockedRouteIds: [], revealedRouteIds: fresh.revealedRouteIds, guide: { prepDone: next.guide?.prepDone, encounterSuccesses: next.guide?.encounterSuccesses } };
+        next = { ...next, currentAnchorId: fresh.currentAnchorId, nodeProgress: {}, blockedRouteIds: fresh.blockedRouteIds, revealedRouteIds: fresh.revealedRouteIds, guide: { prepDone: next.guide?.prepDone, encounterSuccesses: next.guide?.encounterSuccesses, encounterHp: next.guide?.encounterHp } };
       }
       if (scopes.has('clues')) next = { ...next, knownClueIds: [] };
-      if (scopes.has('encounters')) next = { ...next, encounterStatuses: {}, guide: { ...next.guide, activeEncounterId: null, encounterSuccesses: {} } };
+      if (scopes.has('encounters')) next = { ...next, encounterStatuses: {}, guide: { ...next.guide, activeEncounterId: null, encounterMode: null, encounterSuccesses: {}, encounterHp: {}, sneakedIds: [] } };
       if (scopes.has('npcs')) next = { ...next, npcStatuses: {} };
       if (scopes.has('items')) {
         next = {

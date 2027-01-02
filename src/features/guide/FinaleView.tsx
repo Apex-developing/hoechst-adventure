@@ -1,11 +1,11 @@
-import type { Dispatch } from 'react';
+import { useState, type Dispatch } from 'react';
 import { ArtImage } from '../../components/ArtImage';
-import { epilogueReadAloud, finaleCollapse, finaleFailureLines, finaleFarewell, finaleOptions, finaleRounds, type FinaleChoice } from '../../content/adventure/guide';
+import { epilogueReadAloud, finaleCollapse, finaleFailureLines, finaleFarewell, finaleOptions, finaleRounds, krampusFate, krampusFollowUps, type FinaleChoice } from '../../content/adventure/guide';
 import { nodes } from '../../content/adventure/nodes';
 import { npcs } from '../../content/adventure/npcs';
 import type { CampaignAction, CampaignState } from '../campaign/campaign-state';
 import { AttitudeCard } from './AttitudeCard';
-import { aidGivesSuccess, encounterDone, FINALE_DC, FINALE_ID, finaleAids, finaleReadiness, hasItem, type FinaleAid } from './guide-logic';
+import { encounterDone, FINALE_DC, FINALE_ID, finaleAids, finaleReadiness, finaleRoundHelp, hasItem, type FinaleAid } from './guide-logic';
 import type { RollPreset } from './GuideDialogs';
 
 const krampusLines = npcs.find((npc) => npc.id === 'radio-operator-krampus')?.dialogue ?? {};
@@ -21,14 +21,17 @@ export function FinaleView({ campaign, dispatch, onRoll }: { campaign: CampaignS
   const guardianDone = encounterDone(campaign, 'installation-guardian');
   const update = (patch: NonNullable<CampaignState['guide']>, label: string) => dispatch({ type: 'guide-update', patch, label });
   const order: FinaleChoice[] = [ready.leading, ...(['shutdown', 'together', 'krampus-plan'] as const).filter((id) => id !== ready.leading)];
-  const missingKeys = [!ready.hasTone && 'медальйона', !ready.hasDirection && 'лінзи'].filter(Boolean).join(' і ');
   const option = choice ? finaleOptions[choice] : null;
   const collapsed = choice === 'shutdown' && Boolean(campaign.guide?.finaleCollapsed);
   const roundsLost = choice === 'together' && failures >= HOLD_ROUNDS;
   const aids = finaleAids(campaign);
+  const [asked, setAsked] = useState('');
   const usedAids = campaign.guide?.finaleAids ?? [];
-  const advantage = Boolean(campaign.guide?.finaleAdvantage);
-  const round = finaleRounds[Math.min(successes, HOLD_ROUNDS - 1)];
+  const roundIndex = Math.min(successes, HOLD_ROUNDS - 1);
+  const round = finaleRounds[roundIndex];
+  const help = finaleRoundHelp(campaign, roundIndex);
+  const freeRound = help?.kind === 'success';
+  const advantage = Boolean(campaign.guide?.finaleAdvantage) || help?.kind === 'advantage';
   const freshRounds = { finaleSuccesses: 0, finaleFailures: 0, finaleAids: [], finaleAdvantage: false };
   const canFinish = choice !== null && (choice !== 'together' || successes >= HOLD_ROUNDS);
 
@@ -39,15 +42,13 @@ export function FinaleView({ campaign, dispatch, onRoll }: { campaign: CampaignS
   }
 
   function spendAid(aid: FinaleAid) {
-    const gives = aidGivesSuccess(aid, aids, usedAids);
-    const patch = { finaleAids: [...usedAids, aid.id] };
-    update(gives ? { ...patch, finaleSuccesses: successes + 1 } : { ...patch, finaleAdvantage: true }, 'Фінал: ' + aid.title.toLowerCase() + (gives ? ' дає успіх.' : ' дає перевагу на кидок.'));
+    update({ finaleAids: [...usedAids, aid.id], finaleAdvantage: true }, 'Фінал: ' + aid.title.toLowerCase() + ' дає перевагу на кидок.');
   }
 
   const facts: { got: boolean; text: string }[] = [
-    { got: ready.hasTone, text: ready.hasTone ? 'Медальйон у героїв: гніздо «Тон» готове.' : 'Медальйона немає: «Тон» ловлять через вокзал, один зайвий кидок.' },
-    { got: ready.hasDirection, text: ready.hasDirection ? 'Лінза в героїв: гніздо «Напрямок» готове.' : 'Лінзи немає: «Напрямок» ловлять через вокзал, один зайвий кидок.' },
-    { got: ready.hasDiagram, text: ready.hasDiagram ? 'Схема зі школи: один успіх без кидка.' : 'Схеми зі школи немає. Це лише бонус.' },
+    { got: ready.hasTone, text: ready.hasTone ? 'Медальйон: раунд «Тон» виходить без кидка.' : 'Медальйона немає: «Тон» налаштовують руками, кидок проти ' + FINALE_DC + '.' },
+    { got: ready.hasDirection, text: ready.hasDirection ? (ready.hasTone ? 'Лінза: перевага на раунд «Напрямок».' : 'Лінза: раунд «Напрямок» виходить без кидка.') : 'Лінзи немає: «Напрямок» налаштовують руками, кидок проти ' + FINALE_DC + '.' },
+    { got: ready.hasDiagram, text: ready.hasDiagram ? 'Схема зі школи: за нею налаштовують частину без ключа.' : 'Схеми зі школи немає. Крампус підказує по пам’яті, кидок той самий.' },
     { got: ready.knowsOrder, text: ready.knowsOrder ? 'Герої знають порядок: сила остання.' : 'Герої не знають, що сила має бути останньою.' },
     { got: ready.exposed, text: ready.exposed ? 'Герої знають, хто говорив по рації.' : 'Герої ще не знають, хто говорив по рації. Тут це відкриється.' },
     { got: ready.krampusHelps, text: ready.krampusHelps ? 'Крампус допоможе одразу, без бою.' : 'Крампуса треба переконати, щоб він допоміг.' },
@@ -82,6 +83,11 @@ export function FinaleView({ campaign, dispatch, onRoll }: { campaign: CampaignS
           <blockquote>{ready.exposed ? exposedLine : krampusLines.reveal}</blockquote>
           <p>{ready.exposed ? 'Герої вже здогадалися, тож він одразу каже правду.' : 'Дай гравцям хвилину здивуватися. Якщо вони питають далі, він зізнається:'}</p>
           {!ready.exposed && <blockquote>{exposedLine}</blockquote>}
+          <p className="guide-label">Гравці питають Крампуса</p>
+          <div className="guide-choices">
+            {krampusFollowUps.map((entry) => <button type="button" key={entry.key} className="guide-button" aria-pressed={asked === entry.key} onClick={() => setAsked(asked === entry.key ? '' : entry.key)}>{entry.question}</button>)}
+          </div>
+          <div aria-live="polite">{asked && <blockquote>{krampusLines[asked]}</blockquote>}</div>
         </section>
 
         <section className="guide-step">
@@ -92,7 +98,6 @@ export function FinaleView({ campaign, dispatch, onRoll }: { campaign: CampaignS
               const entry = finaleOptions[id];
               return <button type="button" key={id} className={'guide-road' + (id === ready.leading ? ' is-recommended' : '')} aria-pressed={choice === id} onClick={() => update({ finaleChoice: id, ...freshRounds, finaleCollapsed: false }, 'Герої обрали: ' + entry.title.toLowerCase() + '.')}>
                 {id === ready.leading && <em>Сюди ведуть вибори</em>}<strong>{entry.title}</strong><span>{entry.summary}</span>
-                {id !== 'shutdown' && missingKeys && <small>Бракує {missingKeys}: спершу ще один кидок.</small>}
               </button>;
             })}
           </div>
@@ -102,7 +107,6 @@ export function FinaleView({ campaign, dispatch, onRoll }: { campaign: CampaignS
         {option && <section className="guide-step">
           <h3><span>5</span>{option.title}</h3>
           <ol className="guide-turn">
-            {choice !== 'shutdown' && missingKeys && <li>Герої ловлять сигнал через вокзальну галерею замість {missingKeys}: Розслідування або Уважність, складність {FINALE_DC}. Невдача: одного героя б’є іскрою, −2 HP, і можна спробувати знову.</li>}
             {choice === 'together' && !ready.krampusHelps && <li>Герої переконують Крампуса. Якщо вони називають факт про його план і безпечніший шлях, він погоджується без кидка.</li>}
             {option.steps.map((step) => <li key={step}>{step}</li>)}
           </ol>
@@ -112,19 +116,21 @@ export function FinaleView({ campaign, dispatch, onRoll }: { campaign: CampaignS
             {successes < HOLD_ROUNDS && !roundsLost && <div className="guide-note">
               {failures > 0 && <p className="guide-warning">{finaleFailureLines[failures - 1]}</p>}
               <p><b>{round.title}.</b> {round.text}</p>
-              <p>Кидок: {round.skills}.{advantage && <b> З перевагою: два кубики, рахується кращий.</b>}</p>
-              <button type="button" className="guide-button" onClick={() => onRoll({ what: round.skill, advantage })}>Кинути перевірку</button>
+              {help && <p><b>{help.text}</b></p>}
+              {freeRound
+                ? <button type="button" className="guide-button is-main" onClick={() => update({ finaleSuccesses: successes + 1 }, 'Фінал: раунд «' + round.title + '» виходить без кидка.')}>Успіх без кидка</button>
+                : <><p>Кидок: {round.skills}.{advantage && <b> З перевагою: два кубики, рахується кращий.</b>}</p>
+                  <button type="button" className="guide-button" onClick={() => onRoll({ what: round.skill, advantage })}>Кинути перевірку</button></>}
             </div>}
-            {successes < HOLD_ROUNDS && !roundsLost && aids.length > 0 && <div className="guide-aids">
+            {successes < HOLD_ROUNDS && !roundsLost && !freeRound && aids.length > 0 && <div className="guide-aids">
               <p><b>Що допоможе.</b> Нагадай гравцям: «Згадайте, що ви знайшли й кому допомогли». Кожна підмога діє один раз.</p>
               {aids.map((aid) => {
                 const used = usedAids.includes(aid.id);
-                const gives = aidGivesSuccess(aid, aids, usedAids);
-                return <div className={'guide-row' + (used ? ' is-done' : '')} key={aid.id}><div><b>{aid.title}</b><p>{aid.text}</p></div>{used ? <span className="guide-done">Використано</span> : <button type="button" className="guide-button" disabled={!gives && advantage} onClick={() => spendAid(aid)}>{gives ? 'Успіх без кидка' : 'Перевага на кидок'}</button>}</div>;
+                return <div className={'guide-row' + (used ? ' is-done' : '')} key={aid.id}><div><b>{aid.title}</b><p>{aid.text}</p></div>{used ? <span className="guide-done">Використано</span> : <button type="button" className="guide-button" disabled={advantage} onClick={() => spendAid(aid)}>Перевага на кидок</button>}</div>;
               })}
             </div>}
-            {successes < HOLD_ROUNDS && !roundsLost && <p className="guide-hint">Дуже вдала ідея гравця теж дає перевагу.</p>}
-            {successes < HOLD_ROUNDS && !roundsLost && <div className="guide-choices">
+            {successes < HOLD_ROUNDS && !roundsLost && !freeRound && <p className="guide-hint">Дуже вдала ідея гравця теж дає перевагу.</p>}
+            {successes < HOLD_ROUNDS && !roundsLost && !freeRound && <div className="guide-choices">
               <button type="button" className="guide-button is-main" onClick={() => update({ finaleSuccesses: successes + 1, finaleAdvantage: false }, 'Фінал: успіх ' + (successes + 1) + ' із 3.')}>Вийшло</button>
               <button type="button" className="guide-button" onClick={() => update({ finaleFailures: failures + 1, finaleAdvantage: false }, 'Фінал: невдача ' + (failures + 1) + ' із 3.')}>Не вийшло</button>
             </div>}
@@ -150,7 +156,8 @@ export function EpilogueView({ campaign, dispatch }: { campaign: CampaignState; 
   const echoes = [
     hasItem(campaign, 'church-medallion') && 'Медальйон треба повернути до церкви. Доглядач киває з вікна, хоч удень його ніхто інший не бачить.',
     encounterDone(campaign, 'nidda-nixie') && 'Ніксе не забула про вас: на світанку на березі лежить мокра монета, холодна, як річка.',
-    encounterDone(campaign, 'wandering-dead') && 'На старому цвинтарі хтось поклав свіжі квіти до могили, чиє ім’я тепер можна прочитати.',
+    encounterDone(campaign, 'wandering-dead') && 'На старому цвинтарі хтось поклав свіжі квіти до могили сигнальника. Його ім’я тепер можна прочитати здалеку.',
+    encounterDone(campaign, 'cloakroom-keeper') && 'У шкільному гардеробі всі забуті куртки висять рівно, кожна на своєму гачку.',
     campaign.knownClueIds.includes('radio-signal-not-dispatch') && 'На вокзалі гучномовець оголошує звичайний потяг. Наприкінці, тихіше: «Маршрут виправлено. Дякую».',
     encounterDone(campaign, 'crypt-guardian') && 'У крипті кам’яна постать стоїть на своєму місці. Здається, вона тепер ледь усміхається.',
     encounterDone(campaign, 'lighthouse-poltergeist') && 'Маяк на замку вперше за багато років світить рівно й нікого нікуди не кличе.',
@@ -165,7 +172,7 @@ export function EpilogueView({ campaign, dispatch }: { campaign: CampaignState; 
       <h2>Епілог</h2>
       <section className="guide-step"><h3><span>1</span>Прочитай уголос</h3><div className="guide-read">{epilogueReadAloud.map((line) => <p key={line}>{line}</p>)}<p>{choice === 'shutdown' && campaign.guide?.finaleCollapsed ? finaleCollapse.epilogue : option.epilogue}</p></div></section>
       {echoes.length > 0 && <section className="guide-step"><h3><span>2</span>Згадай, що герої зробили</h3><ul>{echoes.map((line) => <li key={line}>{line}</li>)}</ul></section>}
-      <section className="guide-step"><h3><span>{echoes.length > 0 ? 3 : 2}</span>Заверши гру</h3><p><b>Чим усе скінчилося.</b> {option.result}</p><p>Дозволь кожному герою лишити собі одну знайдену річ. Тоді запитай кожного: «Що твій герой робить того ранку?»</p></section>
+      <section className="guide-step"><h3><span>{echoes.length > 0 ? 3 : 2}</span>Заверши гру</h3><p><b>Чим усе скінчилося.</b> {option.result}</p>{choice === 'shutdown' && <><p className="guide-label">Якщо спитають: «А Крампус потрапив додому?»</p><div className="guide-read"><p>{krampusFate}</p></div></>}<p>Дозволь кожному герою лишити собі одну знайдену річ. Тоді запитай кожного: «Що твій герой робить того ранку?»</p></section>
       <button type="button" className="guide-link" onClick={() => dispatch({ type: 'guide-update', patch: { finished: false }, label: 'Повернулися до фіналу.' })}>Повернутися до фіналу</button>
     </div>
   );

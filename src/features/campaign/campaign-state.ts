@@ -1,5 +1,5 @@
 import type { Phase } from '../../data/content-types';
-import { routes } from '../../content/adventure/routes';
+import { crossingRouteIds, routes } from '../../content/adventure/routes';
 import type { FinaleChoice } from '../../content/adventure/guide';
 
 export type PlayMode = 'solo' | 'group';
@@ -35,6 +35,13 @@ export const safeRestAnchorIds = new Set([
   'police-station',
   'caretaker-house',
 ]);
+
+/* The toll keeper lets the heroes rest in his guardroom once they have paid the toll. */
+export function isSafeRest(state: Pick<CampaignState, 'currentAnchorId' | 'encounterStatuses'>) {
+  if (safeRestAnchorIds.has(state.currentAnchorId)) return true;
+  const toll = state.encounterStatuses['main-toll-keeper'];
+  return state.currentAnchorId === 'schloss-riverside-door' && (toll === 'completed' || toll === 'overcome');
+}
 
 export interface NodeProgress {
   dayVisited: boolean;
@@ -76,6 +83,16 @@ export interface GuideState {
   radioAttitude?: RadioAttitude | null;
   activeEncounterId?: string | null;
   encounterSuccesses?: Record<string, number>;
+  /* HP a creature still has, kept when the heroes flee or fall. */
+  encounterHp?: Record<string, number>;
+  /* A forced encounter starts with a choice; «caught» means the sneaking failed and the enemy goes first. */
+  encounterMode?: 'fight' | 'caught' | null;
+  /* Forced creatures the heroes slipped past. They wait again when the heroes come back. */
+  sneakedIds?: string[];
+  /* Where the heroes came from: they flee back there. */
+  previousAnchorId?: string | null;
+  /* The heroes went south of the railway: from then on the night does not end. */
+  crossed?: boolean;
   finaleChoice?: FinaleChoice | null;
   finaleSuccesses?: number;
   finaleFailures?: number;
@@ -151,11 +168,17 @@ export type CampaignAction =
   | { type: 'guide-wait'; until: Phase }
   | { type: 'guide-start-encounter'; encounterId: string }
   | { type: 'guide-encounter-success'; encounterId: string; delta: -1 | 1; required: number }
-  | { type: 'guide-finish-encounter'; encounterId: string; status: 'completed' | 'withdrew' }
+  | { type: 'guide-finish-encounter'; encounterId: string; status: 'completed' | 'overcome' | 'withdrew' }
   | { type: 'guide-shortcut' }
   | { type: 'guide-equip'; itemId: string; characterId: string }
   | { type: 'guide-threat-event'; hurtIds: readonly string[] }
-  | { type: 'guide-break-through'; encounterId: string; routeId: string; toAnchorId: string }
+  | { type: 'guide-encounter-mode'; mode: 'fight' | 'caught' }
+  | { type: 'guide-sneak'; encounterId: string }
+  | { type: 'guide-enemy-hp'; encounterId: string; hp: number }
+  | { type: 'guide-flee'; encounterId: string }
+  | { type: 'guide-defeat' }
+  | { type: 'guide-open-crossing'; missingOne: boolean }
+  | { type: 'guide-rest' }
   | { type: 'change-hp'; characterId: string; delta: number }
   | { type: 'level-up-all' }
   | { type: 'reset-progress'; scopes: readonly ResetScope[]; resetCharacters: boolean };
@@ -202,7 +225,7 @@ export function createCampaign(options: {
     watchIndex,
     cycle: 0,
     currentAnchorId: options.currentAnchorId ?? (mode === 'solo' ? 'home-base' : 'police-station'),
-    blockedRouteIds: [],
+    blockedRouteIds: [...crossingRouteIds],
     revealedRouteIds: routes.filter((route) => route.access !== 'hidden').map((route) => route.id),
     threat: 0,
     nodeProgress: {},

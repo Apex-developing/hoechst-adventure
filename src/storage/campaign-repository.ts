@@ -177,16 +177,18 @@ export function parseCampaignExport(json: string): CampaignState {
     }
   }
 
-  if (campaign.guide !== undefined) campaign.guide = readGuideState(campaign.guide, encounterIds);
+  if (campaign.guide !== undefined) campaign.guide = readGuideState(campaign.guide, encounterIds, anchorIds);
 
   return campaign as unknown as CampaignState;
 }
 
 /* Guided-mode progress is a convenience: unknown values are dropped instead of rejecting the file. */
-function readGuideState(value: unknown, encounterIds: ReadonlySet<string>): GuideState {
+function readGuideState(value: unknown, encounterIds: ReadonlySet<string>, anchorIds: ReadonlySet<string>): GuideState {
   if (!isRecord(value)) return {};
   const count = (input: unknown) => (Number.isInteger(input) && Number(input) >= 0 ? Number(input) : undefined);
   const flag = (input: unknown) => (typeof input === 'boolean' ? input : undefined);
+  const knownIds = (input: unknown) => (Array.isArray(input) ? input.filter((entry): entry is string => typeof entry === 'string' && encounterIds.has(entry)) : undefined);
+  const enemyHp = isRecord(value.encounterHp) ? Object.entries(value.encounterHp) : [];
   const successes = isRecord(value.encounterSuccesses) ? Object.entries(value.encounterSuccesses) : [];
   return {
     introDone: flag(value.introDone),
@@ -198,6 +200,14 @@ function readGuideState(value: unknown, encounterIds: ReadonlySet<string>): Guid
       const valid = count(amount);
       return encounterIds.has(id) && valid !== undefined ? [[id, valid] as const] : [];
     })),
+    encounterHp: Object.fromEntries(enemyHp.flatMap(([id, amount]) => {
+      const valid = count(amount);
+      return encounterIds.has(id) && valid !== undefined ? [[id, valid] as const] : [];
+    })),
+    encounterMode: value.encounterMode === 'fight' || value.encounterMode === 'caught' ? value.encounterMode : null,
+    sneakedIds: knownIds(value.sneakedIds),
+    previousAnchorId: typeof value.previousAnchorId === 'string' && anchorIds.has(value.previousAnchorId) ? value.previousAnchorId : null,
+    crossed: flag(value.crossed),
     finaleChoice: value.finaleChoice === 'shutdown' || value.finaleChoice === 'krampus-plan' || value.finaleChoice === 'together' ? value.finaleChoice : null,
     finaleSuccesses: count(value.finaleSuccesses),
     finaleFailures: count(value.finaleFailures),

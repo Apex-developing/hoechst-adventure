@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type Dispatch, type ReactNode } from 'react';
 import { archetypes, archetypeStats, abilityLabels, abilityKeys, skillAbility, skillChoices } from '../characters/character-rules';
 import type { AbilityKey, CampaignAction, CampaignCharacter, CampaignState } from '../campaign/campaign-state';
+import { fallHints } from '../../content/adventure/guide';
+import { FallHints } from './FallHints';
 import { missedClues, nextTarget, placeGuide, placeName, shouldLevelUp } from './guide-logic';
 
 interface GuideDialogProps { title: string; onClose: () => void; children: ReactNode }
@@ -64,9 +66,9 @@ export function StuckDialog({ campaign, dispatch, onClose, onRoll }: CampaignPro
         </div>}
         <button type="button" className="guide-stuck-choice" aria-expanded={open === 'time'} onClick={() => toggle('time')}>Час гри спливає</button>
         {open === 'time' && <div className="guide-stuck-answer">
-          <p>Можна перейти одразу до фіналу. Герої отримають медальйон і лінзу та опиняться біля промзони вночі.</p>
+          <p>Можна перейти одразу до фіналу. Герої опиняться біля промзони вночі, на 2-му рівні. Якщо в них немає жодного ключа, вони отримають медальйон. Поїзд, розвилку й тінь біля брами ви пропустите.</p>
           <p className="guide-label">Скажи голосом рації</p>
-          <blockquote>Часу більше немає. Доглядач передав вам медальйон, а в замку на вас чекала лінза. Ідіть до промислової зони.</blockquote>
+          <blockquote>Часу більше немає. Я притримав поїзд, скільки міг. Ідіть просто до промислової зони, браму відчинено.</blockquote>
           <button type="button" className="guide-button is-main" onClick={() => { dispatch({ type: 'guide-shortcut' }); onClose(); }}>Перейти до фіналу</button>
         </div>}
       </div>
@@ -80,12 +82,12 @@ function d20() {
   return 1 + Math.floor(Math.random() * 20);
 }
 
-export interface RollPreset { what: string; advantage: boolean }
+export interface RollPreset { what: string; advantage: boolean; dc?: number }
 
 export function RollDialog({ campaign, preset, onClose }: { campaign: CampaignState; preset?: RollPreset | null; onClose: () => void }) {
   const [heroId, setHeroId] = useState(campaign.characters[0]?.id ?? '');
   const [what, setWhat] = useState(preset?.what ?? 'Уважність');
-  const [dc, setDc] = useState<number>(14);
+  const [dc, setDc] = useState<number>(preset?.dc ?? 14);
   const [advantage, setAdvantage] = useState(preset?.advantage ?? false);
   const [dice, setDice] = useState<number[] | null>(null);
   const hero = campaign.characters.find((entry) => entry.id === heroId) ?? null;
@@ -107,6 +109,7 @@ export function RollDialog({ campaign, preset, onClose }: { campaign: CampaignSt
         </select></label>
       </div>
       <div className="guide-choices" role="group" aria-label="Складність">
+        {preset?.dc && !difficulties.some((entry) => entry.value === preset.dc) && <button type="button" className="guide-button" aria-pressed={dc === preset.dc} onClick={() => setDc(preset.dc!)}>Для цієї сцени: {preset.dc}</button>}
         {difficulties.map((entry) => <button type="button" key={entry.value} className="guide-button" aria-pressed={dc === entry.value} onClick={() => setDc(entry.value)}>{entry.label}: {entry.value}</button>)}
       </div>
       <label className="guide-check"><input type="checkbox" checked={advantage} onChange={(event) => { setAdvantage(event.target.checked); setDice(null); }} />Перевага: кидаємо двічі й беремо більше</label>
@@ -161,7 +164,7 @@ export function HeroesDialog({ campaign, dispatch, onClose, onOpenSheets }: Camp
       {campaign.characters.length === 0 && <p className="guide-lead">Героїв ще немає. Додай їх тут: навички підставляться самі.</p>}
       {campaign.characters.map((hero) => (
         <div className="guide-hero" key={hero.id}>
-          <div><b>{hero.name}</b><p>{hero.archetype ?? 'Герой'}, рівень {hero.level}, захист {hero.armorClass}</p>{hero.hp === 0 && <p className="guide-warning">{campaign.mode === 'solo' ? 'Герой непритомний, але не гине. Він отямлюється за одну варту з 1 HP.' : 'Герой непритомний, але не гине. Друг поруч витрачає хід, і герой отямлюється з 1 HP.'}</p>}</div>
+          <div><b>{hero.name}</b><p>{hero.archetype ?? 'Герой'}, рівень {hero.level}, захист {hero.armorClass}</p>{hero.hp === 0 && <p className="guide-warning">{fallHints.one.text}</p>}</div>
           <div className="guide-hp">
             <button type="button" className="guide-button" aria-label={hero.name + ': мінус 1 HP'} disabled={hero.hp === 0} onClick={() => dispatch({ type: 'change-hp', characterId: hero.id, delta: -1 })}>−</button>
             <strong>{hero.hp} / {hero.maxHp}</strong>
@@ -169,7 +172,8 @@ export function HeroesDialog({ campaign, dispatch, onClose, onOpenSheets }: Camp
           </div>
         </div>
       ))}
-      {shouldLevelUp(campaign) && <div className="guide-note"><p>Герої відвідали кілька важливих місць і знають про Крампуса. Час для 2-го рівня: +5 HP і сильніший прийом.</p><button type="button" className="guide-button is-main" onClick={() => dispatch({ type: 'level-up-all' })}>Підвищити рівень</button></div>}
+      <FallHints campaign={campaign} dispatch={dispatch} />
+      {shouldLevelUp(campaign) && <div className="guide-note"><p>Герої вже пройшли половину пригоди. Час для 2-го рівня: +5 HP і сильніший прийом.</p><button type="button" className="guide-button is-main" onClick={() => dispatch({ type: 'level-up-all' })}>Підвищити рівень</button></div>}
       <QuickHeroForm dispatch={dispatch} />
       <button type="button" className="guide-link" onClick={onOpenSheets}>Відкрити повні аркуші героїв</button>
     </GuideDialog>

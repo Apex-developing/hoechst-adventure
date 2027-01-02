@@ -6,7 +6,7 @@ import { historicalFacts } from './historical-facts';
 import { items } from './items';
 import { nodes } from './nodes';
 import { npcs } from './npcs';
-import { routes, transitAnchors } from './routes';
+import { crossingRouteIds, routes, southAnchorIds, transitAnchors } from './routes';
 
 export { clues, inferences, encounters, historicalFacts, items, nodes, npcs, routes, transitAnchors };
 export type { NodeId } from './nodes';
@@ -65,6 +65,16 @@ export function validateAdventureContent() {
   for (const encounter of encounters) for (const nodeId of encounter.nodeIds) if (!anchorIds.has(nodeId)) errors.push('Encounter ' + encounter.id + ' has unknown map anchor ' + nodeId);
   for (const item of items) for (const nodeId of item.nodeIds) if (!nodeIds.has(nodeId)) errors.push('Item ' + item.id + ' has unknown node ' + nodeId);
   for (const encounter of encounters) for (const itemId of encounter.lootItemIds ?? []) if (!itemIds.has(itemId)) errors.push('Encounter ' + encounter.id + ' has unknown loot item ' + itemId);
+
+  for (const encounter of encounters) {
+    for (const id of encounter.guards?.clueIds ?? []) if (!clueIds.has(id)) errors.push('Encounter ' + encounter.id + ' guards unknown clue ' + id);
+    for (const id of encounter.guards?.itemIds ?? []) if (!itemIds.has(id)) errors.push('Encounter ' + encounter.id + ' guards unknown item ' + id);
+    for (const id of encounter.guards?.encounterIds ?? []) if (!encounters.some((record) => record.id === id)) errors.push('Encounter ' + encounter.id + ' guards unknown encounter ' + id);
+    if (encounter.solvedByClue && !clueIds.has(encounter.solvedByClue.clueId)) errors.push('Encounter ' + encounter.id + ' is solved by unknown clue ' + encounter.solvedByClue.clueId);
+    if (encounter.forced && !encounter.stats) errors.push('Forced encounter ' + encounter.id + ' has no stats to fight against');
+  }
+  for (const id of crossingRouteIds) if (!routes.some((route) => route.id === id)) errors.push('Unknown railway crossing ' + id);
+  for (const id of southAnchorIds) if (!anchorIds.has(id)) errors.push('Unknown southern place ' + id);
 
   for (const node of nodes) if (!placeGuides[node.id]) errors.push('Node ' + node.id + ' has no guide entry in guide.ts');
   for (const anchor of transitAnchors) if (!transitGuides[anchor.id]) errors.push('Transit anchor ' + anchor.id + ' has no guide entry in guide.ts');

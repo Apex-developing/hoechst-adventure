@@ -138,7 +138,15 @@ export interface Encounter {
     hitPoints: number;
     attackBonus: number;
     damage: number;
+    /* Less damage when a single hero plays. */
+    soloDamage?: number;
   };
+  /* Talking does not work: the heroes fight this creature or sneak past it. */
+  forced?: boolean;
+  /* What stays out of reach until the heroes get past a forced creature. */
+  guards?: { clueIds?: readonly string[]; itemIds?: readonly string[]; encounterIds?: readonly string[] };
+  /* A known clue ends the scene without a roll; without the clue it costs one watch. */
+  solvedByClue?: { clueId: string; withClue: string; withoutClue: string };
   /* Fewer HP when a single hero plays. */
   soloHitPoints?: number;
   retreatCondition?: string;
@@ -147,8 +155,6 @@ export interface Encounter {
   disposition?: 'hostile' | 'neutral';
   /* Items the heroes can get when the scene is resolved (any way, not only by fighting). */
   lootItemIds?: readonly string[];
-  /* Guided mode: one step per success. The last step may be left out for a solo hero. */
-  stages?: readonly string[];
   /* Extra tension or GM advice shown with the stat block. */
   tactics?: string;
 }
